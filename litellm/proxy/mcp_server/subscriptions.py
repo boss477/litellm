@@ -59,6 +59,8 @@ from litellm.proxy.mcp_server.catalog import (
     _configuration_identity as configuration_identity,  # pyright: ignore[reportPrivateUsage]  # reuse catalog-owned configuration identity without treating discovered metadata as configuration
 )
 from litellm.proxy.mcp_server.contracts import OperationContext
+from litellm.proxy.mcp_server.exceptions import MCPUpstreamAuthError
+from litellm.proxy.mcp_server.upstream import checks_forwarded_token
 from litellm.types.mcp import MCP_LEGACY_VERSIONS
 from litellm.types.mcp_server.mcp_server_manager import MCPServer
 
@@ -202,7 +204,7 @@ async def _targets(context: OperationContext) -> tuple[SubscriptionTarget, ...]:
     async with manager.catalog.operation():
         allowed: Final = await operations._get_allowed_mcp_servers(auth, servers, ip)
 
-        async def prepare(server: MCPServer) -> SubscriptionTarget:
+        async def prepare(server: MCPServer) -> SubscriptionTarget | MCPUpstreamAuthError:
             server_auth, extra = operations._prepare_mcp_server_headers(
                 server=server,
                 mcp_server_auth_headers=server_headers,
@@ -212,19 +214,29 @@ async def _targets(context: OperationContext) -> tuple[SubscriptionTarget, ...]:
                 user_api_key_auth=auth,
                 scope_servers=list(allowed),
             )
-            client: Final = await manager.create_mcp_client(
-                server,
-                mcp_auth_header=server_auth,
-                extra_headers={**(extra or {}), **(server.static_headers or {})},
-                stdio_env=manager.build_stdio_env(server, headers),
-                subject_token=manager._obo_subject_token(server, headers, auth),  # pyright: ignore[reportPrivateUsage]  # reuse the manager-owned OBO policy
-                user_api_key_auth=auth,
-                raw_headers=headers,
-                client_ip=ip,
-            )
+            try:
+                client: Final = await manager.create_mcp_client(
+                    server,
+                    mcp_auth_header=server_auth,
+                    extra_headers={**(extra or {}), **(server.static_headers or {})},
+                    stdio_env=manager.build_stdio_env(server, headers),
+                    subject_token=manager._obo_subject_token(server, headers, auth),  # pyright: ignore[reportPrivateUsage]  # reuse the manager-owned OBO policy
+                    user_api_key_auth=auth,
+                    raw_headers=headers,
+                    client_ip=ip,
+                )
+            except MCPUpstreamAuthError as refusal:
+                if not checks_forwarded_token(server):
+                    raise
+                return refusal
             return SubscriptionTarget(server, client, await client.subscription_auth_fingerprint())
 
-        return tuple([await prepare(server) for server in allowed])
+        prepared: Final = [await prepare(server) for server in allowed]
+        targets: Final = tuple(item for item in prepared if isinstance(item, SubscriptionTarget))
+        refusals: Final = [item for item in prepared if isinstance(item, MCPUpstreamAuthError)]
+        if refusals and not targets:
+            raise refusals[0]
+        return targets
 
 
 async def subscription_capabilities(context: OperationContext) -> tuple[frozenset[str], ServerCapabilities]:
