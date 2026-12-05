@@ -95,7 +95,7 @@ pub(crate) fn libpq_url(url: &str) -> String {
     litellm_db_resolve::libpq_url(url)
 }
 
-/// The Rust pool's endpoint for the url Prisma connects with.
+/// The Rust pool's endpoint for the database url the Python host assembled, in the operator's spelling.
 #[pyclass(frozen, name = "DatabaseEndpoint")]
 pub(crate) struct DatabaseEndpoint(Endpoint);
 
