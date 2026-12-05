@@ -13,6 +13,7 @@ const SSLKEY: &str = "sslkey";
 const SSLACCEPT: &str = "sslaccept";
 const ACCEPT_INVALID_CERTS: &str = "accept_invalid_certs";
 const DISABLE: &str = "disable";
+const VERIFY_CA: &str = "verify-ca";
 const VERIFY_FULL: &str = "verify-full";
 
 /// The query keys libpq reads. Every other key, Prisma's included, is dropped.
@@ -39,7 +40,9 @@ enum LibpqKey {
 /// CA moved back to `sslrootcert`. Prisma verifies chain and hostname under any `sslaccept` but
 /// `accept_invalid_certs`, which libpq does only in `verify-full`, so that is the mode a verifying url
 /// gets unless it disables TLS. Without verification the CA is dropped and `sslmode` is kept as written.
-/// A url that carries `sslkey` already speaks libpq's client certificate dialect and keeps its TLS keys.
+/// A libpq `sslrootcert` under a mode that does not verify gets `verify-full` too, since the rewrite for
+/// Prisma makes Prisma check chain and hostname for it. A url that carries `sslkey` already speaks libpq's
+/// client certificate dialect and keeps its TLS keys.
 pub fn libpq_url(url: &str) -> String {
     let text = url_text(url);
     let (resource, fragment) = text.split_once('#').unwrap_or((&text, ""));
@@ -81,13 +84,25 @@ pub fn libpq_url(url: &str) -> String {
 
 fn libpq_tls(pairs: Vec<(String, String)>, sslaccept: Option<&str>) -> Vec<(String, String)> {
     let has = |wanted: &str| pairs.iter().any(|(key, _)| key == wanted);
-    if !has(SSLCERT) || has(SSLKEY) {
+    if has(SSLKEY) {
         return pairs;
     }
     let sslmode = pairs
         .iter()
         .find(|(key, _)| key == SSLMODE)
         .map(|(_, value)| value.clone());
+    if !has(SSLCERT) {
+        let settled = matches!(sslmode.as_deref(), Some(VERIFY_CA | VERIFY_FULL | DISABLE))
+            || sslaccept == Some(ACCEPT_INVALID_CERTS);
+        if !has(SSLROOTCERT) || settled {
+            return pairs;
+        }
+        return pairs
+            .into_iter()
+            .filter(|(key, _)| key != SSLMODE)
+            .chain([(SSLMODE.to_owned(), VERIFY_FULL.to_owned())])
+            .collect();
+    }
     let rest = pairs
         .iter()
         .filter(|(key, _)| key != SSLCERT && key != SSLMODE)
@@ -200,6 +215,22 @@ mod tests {
         "postgresql://writer/db?sslmode=require%20"
     )]
     #[case::an_empty_query_is_left_alone("postgresql://writer/db?", "postgresql://writer/db?")]
+    #[case::a_libpq_root_cert_verifies_what_prisma_verifies(
+        "postgresql://writer/db?sslmode=require&sslrootcert=/ca.pem",
+        "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-full"
+    )]
+    #[case::a_libpq_root_cert_alone_verifies(
+        "postgresql://writer/db?sslrootcert=/ca.pem",
+        "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-full"
+    )]
+    #[case::a_libpq_verify_ca_stays_chain_only(
+        "postgresql://writer/db?sslmode=verify-ca&sslrootcert=/ca.pem",
+        "postgresql://writer/db?sslmode=verify-ca&sslrootcert=%2Fca.pem"
+    )]
+    #[case::a_libpq_root_cert_under_accept_invalid_certs_is_left_alone(
+        "postgresql://writer/db?sslmode=require&sslrootcert=/ca.pem&sslaccept=accept_invalid_certs",
+        "postgresql://writer/db?sslmode=require&sslrootcert=%2Fca.pem"
+    )]
     #[case::a_client_certificate_url_is_left_to_libpq(
         "postgresql://writer/db?sslmode=verify-full&sslrootcert=/ca.pem&sslcert=/client.crt&sslkey=/client.key",
         "postgresql://writer/db?sslmode=verify-full&sslrootcert=%2Fca.pem&sslcert=%2Fclient.crt&sslkey=%2Fclient.key"

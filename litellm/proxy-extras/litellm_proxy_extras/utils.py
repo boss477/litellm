@@ -53,9 +53,18 @@ def str_to_bool(value: str | None) -> bool:
     return value.lower() in ("true", "1", "t", "y", "yes")
 
 
+def _prisma_spelled_environment() -> dict[str, str]:
+    try:
+        from litellm.proxy.db.prisma_url import prisma_cli_environment
+    except ImportError:
+        # a litellm that predates prisma_url keeps os.environ in Prisma's spelling itself
+        return os.environ.copy()
+    return dict(prisma_cli_environment(os.environ))
+
+
 def _get_prisma_env() -> dict:
     """Get environment variables for Prisma, handling offline mode if configured."""
-    prisma_env = os.environ.copy()
+    prisma_env = _prisma_spelled_environment()
     if str_to_bool(os.getenv("PRISMA_OFFLINE_MODE")):
         # These env vars prevent Prisma from attempting downloads
         prisma_env["NPM_CONFIG_PREFER_OFFLINE"] = "true"
@@ -290,7 +299,7 @@ class ProxyExtrasDBManager:
                     "diff",
                     "--from-empty",
                     "--to-url",
-                    database_url,
+                    prisma_env["DATABASE_URL"],
                     "--script",
                 ],
                 stdout=open(migration_file, "w"),
@@ -495,7 +504,8 @@ class ProxyExtrasDBManager:
             return
         # Prefer DIRECT_URL for schema introspection — pooler URLs (e.g. neon -pooler)
         # do not support the extended query protocol required by prisma migrate diff.
-        diff_url = os.getenv("DIRECT_URL") or database_url
+        prisma_env: Final = _get_prisma_env()
+        diff_url = prisma_env.get("DIRECT_URL") or prisma_env["DATABASE_URL"]
 
         diff_dir = Path(tempfile.mkdtemp(prefix="litellm_migration_diff_"))
         diff_sql_path = diff_dir / "migration.sql"
@@ -517,7 +527,7 @@ class ProxyExtrasDBManager:
                     ],
                     timeout=prisma_command_timeout(),
                     stdout=f,
-                    env=_get_prisma_env(),
+                    env=prisma_env,
                 )
         except subprocess.CalledProcessError as e:
             logger.warning(f"Failed to generate migration diff: {e.stderr}")
