@@ -15,7 +15,6 @@ from litellm.litellm_core_utils.core_helpers import single_log_line
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.proxy.mcp_server.auth.auth_profile_grants import caller_auth_profile_grants
 from litellm.proxy.mcp_server.auth_profiles import profile_credentials_error
-from litellm.proxy.mcp_server.utils import collect_env_var_references
 from litellm.types.mcp import MCPTransport
 from litellm.types.mcp_server.auth_profile import (
     RESERVED_PROFILE_ID,
@@ -50,6 +49,9 @@ _CLEARED_BY_PROFILE: Final = MappingProxyType(
         "id_jag_resource_token_endpoint": None,
         "id_jag_resource_client_id": None,
         "id_jag_resource_client_secret": None,
+        "static_headers": None,
+        "extra_headers": None,
+        "env_vars": None,
     }
 )
 
@@ -123,6 +125,11 @@ class ServerResolutions:
     def left_out(self) -> tuple[tuple[MCPServer, UnusableProfile], ...]:
         return tuple((r.server, r.outcome) for r in self.outcomes if isinstance(r.outcome, _UNUSABLE))
 
+    def usable_or_refuse(self) -> tuple[MCPServer, ...]:
+        if self.left_out and not self.usable:
+            raise_unusable_profile(self.left_out[0][1])
+        return self.usable
+
 
 def _plain(secret: SecretStr | None) -> str | None:
     return secret.get_secret_value() if secret else None
@@ -130,6 +137,10 @@ def _plain(secret: SecretStr | None) -> str | None:
 
 def _has_credential(server_id: str, profile: MCPAuthProfile) -> bool:
     return profile_credentials_error(server_id, (profile,)) is None
+
+
+def has_auth_profiles(server: MCPServer) -> bool:
+    return bool(server.additional_auth) or server.auth_profiles_unreadable
 
 
 def _takes_profiles(server: MCPServer) -> bool:
@@ -184,45 +195,6 @@ def _credential_fields(profile: MCPAuthProfile) -> Mapping[str, object]:
             assert_never(profile)  # pragma: no cover
 
 
-_AUTH_HEADER_NAMES: Final = frozenset({"authorization", "proxy-authorization", "x-api-key", "api-key", "apikey"})
-
-
-def _referenced_env_vars(
-    env_vars: Sequence[Mapping[str, object]] | None, static_headers: Mapping[str, str] | None
-) -> Sequence[Mapping[str, object]] | None:
-    if not env_vars or not static_headers:
-        return None
-    referenced: Final = collect_env_var_references(strings=static_headers.values())
-    if not referenced:
-        return None
-    return [
-        dict(entry) for entry in env_vars if isinstance(entry.get("name"), str) and entry["name"] in referenced
-    ] or None
-
-
-def _non_auth_headers(server: MCPServer) -> Mapping[str, object]:
-    stripped: Final = (
-        _AUTH_HEADER_NAMES | {server.upstream_token_header.lower()}
-        if server.upstream_token_header
-        else _AUTH_HEADER_NAMES
-    )
-    static: Final = (
-        {name: value for name, value in server.static_headers.items() if name.lower() not in stripped} or None
-        if server.static_headers
-        else None
-    )
-    extra: Final = (
-        [name for name in server.extra_headers if name.lower() not in stripped] or None
-        if server.extra_headers
-        else None
-    )
-    return {
-        "static_headers": static,
-        "extra_headers": extra,
-        "env_vars": _referenced_env_vars(server.env_vars, static),
-    }
-
-
 def with_auth_profile(server: MCPServer, profile: MCPAuthProfile | None) -> MCPServer:
     if profile is None:
         return server
@@ -230,7 +202,6 @@ def with_auth_profile(server: MCPServer, profile: MCPAuthProfile | None) -> MCPS
         update={
             **_credential_fields(profile),
             **_CLEARED_BY_PROFILE,
-            **_non_auth_headers(server),
             "auth_profile_id": profile.id,
         }
     )
@@ -338,7 +309,7 @@ async def _read_grants(caller: UserAPIKeyAuth | None, source: GrantSource) -> Gr
 async def resolve_effective_server(
     server: MCPServer, caller: UserAPIKeyAuth | None, source: GrantSource = caller_auth_profile_grants
 ) -> MCPServer | UnusableProfile:
-    if server.uses_auth_profile:
+    if server.uses_auth_profile or not has_auth_profiles(server):
         return server
     carriers: Final = await _read_grants(caller, source)
     if isinstance(carriers, UnreadableGrants):

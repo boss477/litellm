@@ -127,7 +127,7 @@ async def resolve_upstream_auth(
             if not has_header(extra_headers, header_name):
                 record_auth_resolution(server.server_id, credential.source)
                 return auth, extra_headers
-            if isinstance(
+            if server.uses_auth_profile or isinstance(
                 spec.config,
                 (TokenExchangeConfig, AuthorizationCodeConfig, IdJagConfig, ClientCredentialsConfig),
             ):
@@ -227,6 +227,7 @@ async def prepare_upstream_client(
         None
         if server_spec is not None
         and mcp_auth_header
+        and not server.uses_auth_profile
         and not isinstance(
             server_spec.config, (AuthorizationCodeConfig, IdJagConfig, PassthroughConfig, TokenExchangeConfig)
         )
