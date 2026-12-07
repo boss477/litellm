@@ -589,9 +589,57 @@ harmless no-op for the Job and authoritative for the app pods.
   value: {{ $root.Values.redis.sslCaCerts | quote }}
 {{- end }}
 {{- end }}
-{{- with $component.extraEnv }}
-{{ toYaml . }}
+{{- with include "litellm.extraEnv" $component }}
+{{ . }}
 {{- end }}
+{{- end -}}
+
+{{- define "litellm.extraEnv" -}}
+{{- $envMap := .extraEnvMap | default dict -}}
+{{- $listEntries := list -}}
+{{- $lines := list -}}
+{{- $replaced := dict -}}
+{{- range .extraEnv -}}
+{{- if not (hasKey $envMap .name) -}}
+{{- $listEntries = append $listEntries . -}}
+{{- else if not (hasKey $replaced .name) -}}
+{{- $_ := set $replaced .name true -}}
+{{- $value := index $envMap .name -}}
+{{- if ne $value nil -}}
+{{- if $listEntries -}}
+{{- $lines = append $lines (toYaml $listEntries) -}}
+{{- $listEntries = list -}}
+{{- end -}}
+{{- $lines = append $lines (printf "- name: %s\n  value: %s" (.name | quote) ($value | toString | quote)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $listEntries -}}
+{{- $lines = append $lines (toYaml $listEntries) -}}
+{{- end -}}
+{{- range $name, $value := $envMap -}}
+{{- if and (ne $value nil) (not (hasKey $replaced $name)) -}}
+{{- $lines = append $lines (printf "- name: %s\n  value: %s" ($name | quote) ($value | toString | quote)) -}}
+{{- end -}}
+{{- end -}}
+{{- join "\n" $lines -}}
+{{- end -}}
+
+{{- define "litellm.proxyConfig" -}}
+{{- $yaml := toYaml . -}}
+{{- if regexMatch `(?m)^(?:[[:blank:]]*(?:- |.*: ))?-?[0-9]+e[+-][0-9]+$` $yaml -}}
+{{- /* PyYAML requires a decimal point on exponent floats. Skip all quoted JSON strings. */ -}}
+{{- $json := mustToPrettyJson . | replace "\u0085" "\\u0085" -}}
+{{- range regexFindAll `"(?:[^"\\]|\\.)*"|[^"]+` $json -1 -}}
+{{- if hasPrefix "\"" . -}}
+{{- . -}}
+{{- else -}}
+{{- regexReplaceAll `([\[:,][[:space:]]*-?[0-9]+)(e[+-][0-9]+)` . "${1}.0${2}" -}}
+{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- $yaml -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -769,10 +817,13 @@ shutdown drain window.
     secretKeyRef:
       name: {{ required "liteadmin.existingSecret is required" .existingSecret }}
       key: ADMIN_AGENT_SERVICE_TOKEN
-{{- $hasProxyBaseUrl := false }}
+{{- $envMap := $.component.extraEnvMap | default dict }}
+{{- $hasProxyBaseUrl := ne (index $envMap "PROXY_BASE_URL") nil }}
+{{- if not (hasKey $envMap "PROXY_BASE_URL") }}
 {{- range $.component.extraEnv }}
 {{- if eq .name "PROXY_BASE_URL" }}
 {{- $hasProxyBaseUrl = true }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if not $hasProxyBaseUrl }}

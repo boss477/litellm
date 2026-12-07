@@ -97,6 +97,23 @@ Argo CD deletes successful Jobs and recreates the named hook on the next sync. F
 
 `migrationJob.command` and `migrationJob.args` override either mode's command. Setting only `command` clears the default arguments.
 
+## Layering environment variables
+
+Use `extraEnvMap` under `gateway`, `backend`, `ui`, or `migrationJob` to layer literal environment variables.
+In monolith mode, use `gateway.extraEnvMap`.
+
+```yaml
+gateway:
+  extraEnvMap:
+    TZ: UTC
+    HTTP_PROXY: http://proxy.example.com:8080
+```
+
+Helm merges the map across `-f` files. A later file can add a name, override its value, or remove it with `null`.
+The chart renders map values as strings. Keep using the `extraEnv` list for entries that need `valueFrom`.
+If the same name appears in both, the map entry replaces the list entry in place so later entries can still reference it.
+Map entries without a matching list entry are appended in alphabetical order.
+
 ## Testing
 
 ```bash
