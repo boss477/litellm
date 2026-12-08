@@ -6,7 +6,7 @@ use litellm_db::SslMode;
 
 use crate::params::{Params, SslModeText};
 
-const STRICT: &str = "strict";
+const ACCEPT_INVALID_CERTS: &str = "accept_invalid_certs";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Encryption {
@@ -47,7 +47,7 @@ impl Tls {
         };
         let strict = params.sslaccept.as_deref().map_or(
             libpq_check.is_some() || params.sslrootcert.is_some(),
-            |accept| accept == STRICT,
+            |accept| accept != ACCEPT_INVALID_CERTS,
         );
         let verify = strict.then(|| Verify {
             check: libpq_check.unwrap_or(Check::ChainAndHost),

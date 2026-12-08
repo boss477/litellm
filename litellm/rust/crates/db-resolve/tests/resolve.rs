@@ -288,6 +288,11 @@ async fn a_malformed_configured_timeout_is_refused_by_name() {
     Some("/prisma.pem")
 )]
 #[case::unrecognized_mode_without_verification_prefers("?sslmode=allow", SslMode::Prefer, None)]
+#[case::prisma_reads_an_unknown_accept_mode_as_strict(
+    "?sslmode=require&sslcert=/ca.pem&sslaccept=yes",
+    SslMode::VerifyFull,
+    Some("/ca.pem")
+)]
 #[tokio::test]
 async fn tls_settings_are_read_in_both_dialects(
     #[case] query: &str,
