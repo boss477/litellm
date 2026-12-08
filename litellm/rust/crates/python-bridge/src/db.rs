@@ -70,6 +70,25 @@ impl Observer for PythonEvents {
     }
 }
 
+/// The url Prisma connects with for `url`: libpq's TLS settings moved into the keys Prisma reads, with each CA
+/// `sslrootcert` names handed to `resolve_root_cert(path, host, port)` first.
+#[pyfunction]
+pub(crate) fn prisma_url(url: &str, resolve_root_cert: &Bound<'_, PyAny>) -> PyResult<String> {
+    let Some(rewrite) = litellm_db_resolve::prisma_url(url) else {
+        return Ok(url.to_owned());
+    };
+    let sslcerts = rewrite
+        .root_certs
+        .iter()
+        .map(|root| {
+            resolve_root_cert
+                .call1((&root.path, &root.host, root.port))?
+                .extract::<String>()
+        })
+        .collect::<PyResult<Vec<String>>>()?;
+    Ok(rewrite.render(sslcerts))
+}
+
 /// The Rust pool's endpoint for the url Prisma connects with.
 #[pyclass(frozen, name = "DatabaseEndpoint")]
 pub(crate) struct DatabaseEndpoint(Endpoint);

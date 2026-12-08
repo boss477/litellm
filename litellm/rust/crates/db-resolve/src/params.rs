@@ -1,3 +1,4 @@
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use url::Url;
 
@@ -56,4 +57,19 @@ impl Params {
             text.parse().unwrap_or(SslModeText::Unknown)
         })
     }
+}
+
+/// The characters Python's `urllib.parse.quote(text, safe="")` leaves as they are.
+pub(crate) const UNRESERVED: AsciiSet = NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+/// `url` as Python's `urlsplit` reads it: without leading whitespace and without any tab or line break.
+pub(crate) fn url_text(url: &str) -> String {
+    url.trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
+        .collect()
 }

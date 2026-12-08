@@ -2,6 +2,7 @@ mod endpoint;
 mod error;
 mod location;
 mod params;
+mod prisma;
 mod probe;
 mod settings;
 mod tls;
@@ -14,6 +15,7 @@ use litellm_secrets::SecretResolver;
 pub use endpoint::{Limits, Overlay, Rule};
 pub use error::{Error, Expected};
 pub use location::{REPLICA_URL, WRITER_URL};
+pub use prisma::{PrismaUrl, RootCert, prisma_url};
 
 use location::Location;
 use settings::PoolSettings;

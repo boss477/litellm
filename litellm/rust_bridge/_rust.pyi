@@ -2309,6 +2309,8 @@ class DatabaseEndpoint:
         client_identity: NativeClientIdentity | None = None,
     ) -> Future[DatabaseEndpoint]: ...
 
+def prisma_url(url: str, resolve_root_cert: Callable[[str, str, int], str]) -> str: ...
+
 @final
 class RustDatabase:
     @staticmethod
@@ -2985,6 +2987,7 @@ __all__ = [
     "ocr",
     "ocr_health_check_document",
     "ocr_passthrough_response",
+    "prisma_url",
     "process_state_started",
     "redis_breaker_states",
     "reserve_process_for_forking",
