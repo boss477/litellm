@@ -288,6 +288,11 @@ async fn a_malformed_configured_timeout_is_refused_by_name() {
     Some("/prisma.pem")
 )]
 #[case::unrecognized_mode_without_verification_prefers("?sslmode=allow", SslMode::Prefer, None)]
+#[case::libpq_system_roots_are_not_a_file(
+    "?sslmode=verify-full&sslrootcert=system",
+    SslMode::VerifyFull,
+    None
+)]
 #[case::prisma_reads_an_unknown_accept_mode_as_strict(
     "?sslmode=require&sslcert=/ca.pem&sslaccept=yes",
     SslMode::VerifyFull,

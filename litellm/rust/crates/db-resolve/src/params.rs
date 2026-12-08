@@ -1,10 +1,14 @@
+use std::borrow::Cow;
+
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use url::Url;
 
 use crate::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString, strum::IntoStaticStr,
+)]
 #[strum(serialize_all = "kebab-case")]
 pub(crate) enum SslModeText {
     Disable,
@@ -36,8 +40,13 @@ pub(crate) struct Params {
 
 impl Params {
     pub(crate) fn from_url(source: &'static str, url: &Url) -> Result<Self, Error> {
-        let query: serde_json::Map<String, serde_json::Value> = url
-            .query_pairs()
+        Self::from_pairs(url.query_pairs()).ok_or(Error::Url { setting: source })
+    }
+
+    pub(crate) fn from_pairs<'a>(
+        pairs: impl Iterator<Item = (Cow<'a, str>, Cow<'a, str>)>,
+    ) -> Option<Self> {
+        let query: serde_json::Map<String, serde_json::Value> = pairs
             .filter(|(_, value)| !value.is_empty())
             .map(|(key, value)| {
                 (
@@ -46,8 +55,7 @@ impl Params {
                 )
             })
             .collect();
-        serde_json::from_value(serde_json::Value::Object(query))
-            .map_err(|_| Error::Url { setting: source })
+        serde_json::from_value(serde_json::Value::Object(query)).ok()
     }
 
     pub(crate) fn ssl_mode(&self) -> SslModeText {

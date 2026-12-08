@@ -1909,24 +1909,24 @@ class TestStripPrismaQueryParams:
         assert self._query(cleaned) == {"sslmode": "verify-full", "sslrootcert": "/certs/ca.pem"}
 
     @pytest.mark.parametrize(
-        "tls",
+        ("tls", "expected"),
         [
-            "sslmode=verify-ca&sslrootcert=/certs/ca.pem",
-            "sslmode=verify-full&sslrootcert=/certs/ca.pem",
-            "sslmode=disable&sslrootcert=/certs/ca.pem",
+            ("sslmode=verify-ca&sslrootcert=/certs/ca.pem", {"sslmode": "verify-ca", "sslrootcert": "/certs/ca.pem"}),
+            ("sslmode=verify-full&sslrootcert=/certs/ca.pem", {"sslmode": "verify-full", "sslrootcert": "/certs/ca.pem"}),
+            ("sslmode=disable&sslrootcert=/certs/ca.pem", {"sslmode": "disable"}),
         ],
     )
-    def test_a_libpq_spelled_url_that_already_says_what_it_verifies_is_kept(self, tls: str) -> None:
+    def test_a_libpq_spelled_url_keeps_what_it_verifies(self, tls: str, expected: dict[str, str]) -> None:
         cleaned: Final = ProxyExtrasDBManager._strip_prisma_query_params(f"postgresql://writer/db?{tls}")
 
-        assert cleaned == f"postgresql://writer/db?{tls.replace('/', '%2F')}"
+        assert self._query(cleaned) == expected
 
-    def test_a_libpq_root_cert_the_operator_told_prisma_not_to_check_keeps_its_mode(self) -> None:
+    def test_a_libpq_root_cert_the_operator_told_prisma_not_to_check_checks_nothing(self) -> None:
         cleaned: Final = ProxyExtrasDBManager._strip_prisma_query_params(
             "postgresql://writer/db?sslmode=require&sslrootcert=/certs/ca.pem&sslaccept=accept_invalid_certs"
         )
 
-        assert self._query(cleaned) == {"sslmode": "require", "sslrootcert": "/certs/ca.pem"}
+        assert self._query(cleaned) == {"sslmode": "require"}
 
     def test_a_unix_socket_host_query_param_reaches_libpq(self) -> None:
         url: Final = "postgresql://u:p@localhost/litellm?host=/cloudsql/project:region:instance&connection_limit=10"
@@ -1936,12 +1936,12 @@ class TestStripPrismaQueryParams:
         assert conninfo["host"] == "/cloudsql/project:region:instance"
         assert "connection_limit" not in conninfo
 
-    def test_an_explicit_sslrootcert_wins_over_the_prisma_sslcert(self):
+    def test_the_prisma_sslcert_wins_over_an_explicit_sslrootcert_as_it_does_for_prisma(self):
         url = "postgresql://writer/db?sslmode=require&sslrootcert=/ca.pem&sslcert=/pinned.pem&sslaccept=strict"
 
         cleaned = ProxyExtrasDBManager._strip_prisma_query_params(url)
 
-        assert self._query(cleaned) == {"sslmode": "verify-full", "sslrootcert": "/ca.pem"}
+        assert self._query(cleaned) == {"sslmode": "verify-full", "sslrootcert": "/pinned.pem"}
 
     def test_without_litellm_only_a_url_without_a_query_passes_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(sys.modules, "litellm.rust_bridge._rust", None)

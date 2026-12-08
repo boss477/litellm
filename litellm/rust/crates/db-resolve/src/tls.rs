@@ -7,6 +7,7 @@ use litellm_db::SslMode;
 use crate::params::{Params, SslModeText};
 
 const ACCEPT_INVALID_CERTS: &str = "accept_invalid_certs";
+pub(crate) const SYSTEM_ROOTS: &str = "system";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Encryption {
@@ -54,7 +55,10 @@ impl Tls {
             root_cert: params
                 .sslcert
                 .as_deref()
-                .or(params.sslrootcert.as_deref())
+                .or(params
+                    .sslrootcert
+                    .as_deref()
+                    .filter(|path| *path != SYSTEM_ROOTS))
                 .map(PathBuf::from),
         });
         Self {
