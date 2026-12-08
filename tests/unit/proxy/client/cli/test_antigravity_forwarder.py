@@ -1,5 +1,7 @@
 from io import BytesIO
+from os import environ
 from socket import SHUT_RD
+from ssl import create_default_context
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -143,6 +145,10 @@ def test_forwarder_requests_ephemeral_loopback_and_shuts_down_with_context(monke
     stopped = Event()
     closed = []
 
+    def create_context_without_keylog(*, cafile):
+        assert "SSLKEYLOGFILE" not in environ
+        return create_default_context(cafile=cafile)
+
     class FakeServer(forwarder._Forwarder):
         def __init__(self, bind_address, endpoint, key, client, upstream_host, key_provider):
             address.append(bind_address)
@@ -159,6 +165,7 @@ def test_forwarder_requests_ephemeral_loopback_and_shuts_down_with_context(monke
             closed.append(self.server_port)
 
     with (
+        patch.object(forwarder.ssl, "create_default_context", create_context_without_keylog),
         patch.object(forwarder.httpx, "Client", wraps=httpx.Client) as client,
         forwarder.subscription_forwarder(
             "https://gateway.example.test",
