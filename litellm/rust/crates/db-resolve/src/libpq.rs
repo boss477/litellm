@@ -27,6 +27,7 @@ enum LibpqKey {
     Sslpassword,
     ApplicationName,
     ConnectTimeout,
+    ChannelBinding,
     ClientEncoding,
     Options,
     Service,
@@ -45,22 +46,13 @@ impl LibpqKey {
 /// settings meaning what they mean to Prisma and the native pool, read through the same `Tls`. libpq has no
 /// verify-if-offered mode, so `prefer` with verification becomes the verifying mode. Verification without a
 /// CA file trusts the system roots, as Prisma does, which libpq allows only with `verify-full`. A url that
-/// carries `sslkey` already speaks libpq's client certificate dialect and keeps its TLS keys.
+/// carries `sslkey` already speaks libpq's client certificate dialect and keeps its TLS keys. libpq reads a
+/// `#` as part of the query, so the fragment is dropped.
 pub fn libpq_url(url: &str) -> String {
     let text = url_text(url);
-    let (resource, fragment) = text.split_once('#').unwrap_or((&text, ""));
+    let resource = text.split('#').next().unwrap_or_default();
     let (head, query) = resource.split_once('?').unwrap_or((resource, ""));
-    let canonical = canonical_head(head);
-    let fragment = match fragment.is_empty() {
-        true => String::new(),
-        false => format!("#{fragment}"),
-    };
-    if query.is_empty() {
-        return match canonical == head {
-            true => url.to_owned(),
-            false => format!("{canonical}{fragment}"),
-        };
-    }
+    let head = canonical_head(head);
     let pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .filter(|(_, value)| !value.is_empty())
@@ -83,7 +75,7 @@ pub fn libpq_url(url: &str) -> String {
         true => String::new(),
         false => format!("?{}", query.join("&")),
     };
-    format!("{canonical}{query}{fragment}")
+    format!("{head}{query}")
 }
 
 fn tls_pairs(pairs: &[(String, String)]) -> Vec<(&'static str, String)> {
@@ -176,7 +168,7 @@ mod tests {
     #[rstest]
     #[case::prisma_keys_dropped_and_libpq_keys_kept(
         "postgresql://u@pooler:6543/db?schema=tenant&pgbouncer=true&connection_limit=5&connect_timeout=3&channel_binding=require&options=-c%20statement_timeout%3D5000",
-        "postgresql://u@pooler:6543/db?connect_timeout=3&options=-c%20statement_timeout%3D5000"
+        "postgresql://u@pooler:6543/db?connect_timeout=3&channel_binding=require&options=-c%20statement_timeout%3D5000"
     )]
     #[case::an_unverified_mode_is_passed_on_as_written(
         "postgresql://writer/db?sslmode=allow",
@@ -230,13 +222,13 @@ mod tests {
         "postgresql://writer/db?sslmode=verify-ca&sslcert=/ca.pem&sslaccept=strict",
         "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-ca"
     )]
-    #[case::the_fragment_is_kept(
-        "postgresql://writer/db?sslmode=require&sslaccept=strict&sslcert=/ca.pem#tag",
-        "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-full#tag"
+    #[case::a_fragment_cannot_add_libpq_keys(
+        "postgresql://writer/db?sslmode=require&sslaccept=strict&sslcert=/ca.pem#tag&sslmode=disable&host=other",
+        "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-full"
     )]
-    #[case::a_query_left_empty_is_dropped_before_the_fragment(
-        "postgresql://writer/db?schema=x#frag",
-        "postgresql://writer/db#frag"
+    #[case::the_fragment_of_a_url_without_a_query_is_dropped(
+        "postgresql://writer/db#frag",
+        "postgresql://writer/db"
     )]
     #[case::a_trailing_newline_is_not_part_of_the_query(
         "postgresql://writer/db?sslmode=require\n",
@@ -246,7 +238,6 @@ mod tests {
         "postgresql://writer/db?sslmode=require ",
         "postgresql://writer/db?sslmode=require%20"
     )]
-    #[case::an_empty_query_is_left_alone("postgresql://writer/db?", "postgresql://writer/db?")]
     #[case::a_libpq_root_cert_verifies_what_prisma_verifies(
         "postgresql://writer/db?sslmode=require&sslrootcert=/ca.pem",
         "postgresql://writer/db?sslrootcert=%2Fca.pem&sslmode=verify-full"
