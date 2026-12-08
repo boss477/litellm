@@ -10,6 +10,7 @@ const NATIVE_APPLICATION_NAME: &str = "litellm-native";
 const DEFAULT_SCHEMA: &str = "public";
 const DEFAULT_STATEMENT_CACHE_SIZE: usize = 100;
 const ENABLED: &str = "true";
+const CHANNEL_BINDING_REQUIRED: &str = "require";
 
 /// How a host's value meets what the url pins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +62,11 @@ pub(crate) fn endpoint(
     tls_offered: bool,
 ) -> Result<(Endpoint, Vec<Ignored>), Error> {
     let params = &location.params;
+    if params.channel_binding.as_deref() == Some(CHANNEL_BINDING_REQUIRED) {
+        return Err(Error::ChannelBinding {
+            setting: location.source,
+        });
+    }
     let limits = &overlay.limits;
     let (ssl_mode, ssl_root_cert) = Tls::read(params).ssl(tls_offered);
     let (options, unsent) = session_options(params, &overlay.session_timeouts);

@@ -36,6 +36,7 @@ pub(crate) struct Params {
     pub statement_cache_size: Option<String>,
     pub application_name: Option<String>,
     pub options: Option<String>,
+    pub channel_binding: Option<String>,
 }
 
 impl Params {
