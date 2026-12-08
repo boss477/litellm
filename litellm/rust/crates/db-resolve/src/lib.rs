@@ -1,5 +1,6 @@
 mod endpoint;
 mod error;
+mod libpq;
 mod location;
 mod params;
 mod prisma;
@@ -14,6 +15,7 @@ use litellm_secrets::SecretResolver;
 
 pub use endpoint::{Limits, Overlay, Rule};
 pub use error::{Error, Expected};
+pub use libpq::libpq_url;
 pub use location::{REPLICA_URL, WRITER_URL};
 pub use prisma::{PrismaUrl, RootCert, prisma_url};
 

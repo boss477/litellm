@@ -89,6 +89,12 @@ pub(crate) fn prisma_url(url: &str, resolve_root_cert: &Bound<'_, PyAny>) -> PyR
     Ok(rewrite.render(sslcerts))
 }
 
+/// The url a libpq client such as psycopg connects with for the url Prisma connects with.
+#[pyfunction]
+pub(crate) fn libpq_url(url: &str) -> String {
+    litellm_db_resolve::libpq_url(url)
+}
+
 /// The Rust pool's endpoint for the url Prisma connects with.
 #[pyclass(frozen, name = "DatabaseEndpoint")]
 pub(crate) struct DatabaseEndpoint(Endpoint);
