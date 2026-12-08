@@ -137,7 +137,8 @@ def test_forwarder_header_deadline_stops_reading_the_connection():
     assert events == [("deadline", 5), ("shutdown", SHUT_RD), ("cancel",)]
 
 
-def test_forwarder_requests_ephemeral_loopback_and_shuts_down_with_context():
+def test_forwarder_requests_ephemeral_loopback_and_shuts_down_with_context(monkeypatch, tmp_path):
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "tls-keys.log"))
     address = []
     stopped = Event()
     closed = []
@@ -157,14 +158,18 @@ def test_forwarder_requests_ephemeral_loopback_and_shuts_down_with_context():
         def server_close(self):
             closed.append(self.server_port)
 
-    with forwarder.subscription_forwarder(
-        "https://gateway.example.test",
-        uuid4().hex,
-        None,
-        upstream_host=CodeAssistHost.DAILY,
-        server_factory=FakeServer,
-    ) as endpoint:
+    with (
+        patch.object(forwarder.httpx, "Client", wraps=httpx.Client) as client,
+        forwarder.subscription_forwarder(
+            "https://gateway.example.test",
+            uuid4().hex,
+            None,
+            upstream_host=CodeAssistHost.DAILY,
+            server_factory=FakeServer,
+        ) as endpoint,
+    ):
         parts = urlsplit(endpoint)
+        assert client.call_args.kwargs["verify"].keylog_filename is None
         assert address == [("127.0.0.1", 0)]
         assert (parts.hostname, parts.port, len(parts.path)) == ("127.0.0.1", 12345, 33)
         assert not stopped.is_set()

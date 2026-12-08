@@ -171,6 +171,8 @@ def subscription_forwarder(
 ) -> Generator[str, None, None]:
     try:
         trust: Final = ssl.create_default_context(cafile=ca)
+        if hasattr(trust, "keylog_filename"):
+            trust.keylog_filename = None  # pyright: ignore[reportAttributeAccessIssue]  # the SSLContext stub omits None
     except OSError:
         raise click.ClickException("Could not load the CA certificate for LiteLLM.") from None
     with (
